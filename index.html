@@ -1,0 +1,104 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fairday</title>
+<meta name="description" content="Weather and a weekly outdoor workout planner.">
+<meta property="og:title" content="Fairday"><meta property="og:description" content="Weather and a weekly outdoor workout planner."><meta property="og:image" content="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon.png">
+<style>
+:root{--bg:#12223a;--card:#1b2d47;--line:#2c4263;--ink:#f0f4f9;--muted:#a9bbd1;--acc:#ffc46b}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui;padding:env(safe-area-inset-top) 0 calc(80px + env(safe-area-inset-bottom));min-height:100svh}
+main{max-width:480px;margin:auto;padding:24px}h1{margin:0;font-size:28px;letter-spacing:-.02em;line-height:1.1}h2{font-size:20px;margin:24px 0 8px}
+button,select,input{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;white-space:nowrap}
+button{transition:transform .1s}button:active{transform:scale(.97)}:focus-visible{outline:3px solid var(--acc)}
+.card{background:var(--card);border-radius:16px;padding:16px;margin:12px 0}.m{color:var(--muted)}.a{color:var(--acc)}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:8px 0}
+.cols{display:flex;text-align:center;align-items:flex-end;font-size:13px}.cols>*{flex:1}
+.cols i{display:block;width:14px;margin:4px auto;background:var(--acc);border-radius:4px}
+.big{font-size:112px;font-weight:600;letter-spacing:-.04em;line-height:1.05}
+details{border-bottom:1px solid var(--line)}summary{display:grid;grid-template-columns:44px 1fr 38px 90px 38px 12px;gap:6px;align-items:center;min-height:48px;list-style:none}summary::after{content:"▾"}details[open] summary::after{content:"▴"}
+.bar{height:6px;border-radius:3px;background:var(--line);position:relative}.bar b{position:absolute;height:6px;border-radius:3px;background:var(--acc)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);padding-bottom:env(safe-area-inset-bottom)}nav button{flex:1;border:0;border-radius:0;min-height:60px}nav [aria-current]{color:var(--acc);font-weight:700}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:20px;width:min(320px,85vw)}dialog::backdrop{background:#000a}
+.wheel{height:132px;width:90px;overflow-y:scroll;scroll-snap-type:y mandatory;text-align:center;font-size:24px}.wheel div{height:44px;line-height:44px;scroll-snap-align:center}.wheel div:first-child{margin-top:44px}.wheel div:last-child{margin-bottom:44px}
+.band{border-block:1px solid var(--acc);border-radius:4px}
+</style></head><body><main id="app" aria-live="polite"></main><nav id="nav"></nav><dialog id="dlg"></dialog>
+<script>
+const SPORTS="Running,10,20,.3,35,15,30;Walking,15,25,.4,20,15,30;Hiking,15,25,.6,40,45,120;Cycling,18,12,.5,60,30,60;Mountain biking,17,20,.6,50,45,90;Swimming,26,12,.2,80,60,45,1;Football,14,25,.4,50,25,90;Basketball,18,15,.8,60,25,60;Tennis,20,12,.8,60,25,60;Volleyball,22,12,.6,60,30,60;Golf,19,18,.6,70,50,120;Climbing,14,25,.8,60,45,120;Skiing,-3,20,.4,-10,45,120;Snowboarding,-3,20,.4,-10,45,120;Ice skating,-2,20,.5,10,20,60;Skateboarding,18,20,.8,60,25,60;Kayaking,21,15,.3,70,60,90,1;Paddleboarding,24,10,.3,70,60,60,1;Horse riding,15,20,.5,45,45,60;Fishing,16,20,.3,25,20,120".split(";").map(r=>{const[n,ideal,wind,rw,sw,dw,mins,water]=r.split(",");return{n,ideal:+ideal,wind:+wind,rw:+rw,sw:+sw,dw:+dw,mins:+mins,water:!!water}});
+const DEF={city:{name:"Zürich",lat:47.37,lon:8.54},mine:{Cycling:{n:3,m:60},Running:{n:5,m:30}},days:[1,1,1,1,1,1,1],from:8,to:16,holiday:false,lead:30,theme:"Dusk",f:false,mph:false,h12:false};
+let S={...DEF};try{S={...DEF,...JSON.parse(localStorage.fairday||"{}")}}catch(e){}
+const THEMES={Dusk:"#12223a,#1b2d47,#2c4263,#f0f4f9,#a9bbd1,#ffc46b",Black:"#000,#151515,#333,#f5f5f5,#b0b0b0,#ffc46b",Light:"#f4f7fb,#e4ecf6,#c5d3e6,#12223a,#465b78,#8a4b00",Pine:"#10241c,#18322a,#2a4c40,#eff7f3,#a6c4b7,#ffd27a"};
+let F,tab=0,err="",busy=false;
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"]/g,c=>`&#${c.charCodeAt(0)};`);
+const save=()=>{try{localStorage.fairday=JSON.stringify(S)}catch(e){}render()};
+const deg=c=>Math.round(S.f?c*1.8+32:c)+"°",speed=k=>S.mph?Math.round(k*.621)+" mph":Math.round(k)+" km/h";
+const pad=n=>String(n).padStart(2,"0");
+const clock=t=>{const d=new Date(t),h=d.getUTCHours(),m=pad(d.getUTCMinutes());return S.h12?`${(h+11)%12+1}:${m} ${h<12?"am":"pm"}`:`${pad(h)}:${m}`};
+const date=(t,o)=>new Date(t).toLocaleDateString("en-GB",{...o,timeZone:"UTC"});
+const span=m=>[m>=60?Math.floor(m/60)+" h":"",m%60||m<60?m%60+" min":""].join(" ").trim();
+const sky=c=>c<2?"Sunny":c<4?"Cloudy":c<50?"Fog":c>=95?"Storm":(c>=71&&c<=77)||c==85||c==86?"Snow":"Rain";
+async function load(){busy=true;err="";render();try{
+ const r=await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${S.city.lat}&longitude=${S.city.lon}&hourly=temperature_2m,apparent_temperature,precipitation_probability,precipitation,snowfall,wind_speed_10m,wind_gusts_10m,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto`);
+ if(!r.ok)throw 0;const j=await r.json(),h=j.hourly,d=j.daily;
+ F={now:Date.now()+j.utc_offset_seconds*1000,
+ hours:h.time.map((t,i)=>({t:Date.parse(t+"Z"),temp:h.temperature_2m[i],feels:h.apparent_temperature[i],chance:h.precipitation_probability[i]||0,rain:h.precipitation[i],snow:h.snowfall[i],wind:h.wind_speed_10m[i],gust:h.wind_gusts_10m[i],day:h.is_day[i]})),
+ days:d.time.map((t,i)=>({t:Date.parse(t+"Z"),code:d.weather_code[i],min:d.temperature_2m_min[i],max:d.temperature_2m_max[i]}))};
+}catch(e){err="Couldn’t load the forecast. Check your connection."}busy=false;render()}
+const score=(s,h)=>{let v=100-h.chance*s.rw-h.rain*s.rw*40-(h.snow>0?s.sw:0)-Math.max(0,h.wind-s.wind)*1.5-Math.max(0,h.gust-s.wind-20)-Math.abs(h.feels-s.ideal)*(s.water?3.5:1.6)-(h.day?0:s.dw);return Math.max(0,Math.min(100,Math.round(v)))};
+function plan(){const out=[],day=t=>Math.floor(t/864e5);
+ for(const s of SPORTS){const c=S.mine[s.n];if(!c)continue;
+  const opts=F.hours.filter(h=>{const d=new Date(h.t),w=(d.getUTCDay()+6)%7,a=d.getUTCHours()*60,hr=d.getUTCHours();
+   return h.t>F.now&&hr>=6&&hr<=20&&S.days[w]&&!(!S.holiday&&w<5&&a<S.to*60&&a+c.m>S.from*60)})
+   .map(h=>({s,t:h.t,m:c.m,h,v:Math.min(...F.hours.filter(x=>x.t>=h.t&&x.t<h.t+c.m*6e4).map(x=>score(s,x)))})).sort((a,b)=>b.v-a.v);
+  for(const o of opts){if(out.filter(x=>x.s==s).length>=c.n)break;
+   if(!out.some(x=>(x.s==s&&day(x.t)==day(o.t))||(o.t<x.t+(x.m+60)*6e4&&x.t<o.t+(o.m+60)*6e4)))out.push(o)}}
+ return out.sort((a,b)=>a.t-b.t)}
+function chances(hs,step){const wet=hs.filter(h=>h.chance>0);if(!wet.length)return`<p class="m">No rain or snow expected.</p>`;
+ const sn=wet.filter(h=>h.snow>0||h.temp<=1).length;let out=`<p><b>Chance of ${!sn?"rain":sn==wet.length?"snow":"rain or snow"}</b></p><div class="cols">`;
+ for(let i=0;i<hs.length;i+=step){const c=Math.max(...hs.slice(i,i+step).map(h=>h.chance));out+=`<div class="m">${c}%<i style="height:${Math.max(2,c*.48)}px"></i>${pad(new Date(hs[i].t).getUTCHours())}</div>`}
+ return out+"</div>"}
+function weather(){const next=F.hours.filter(h=>h.t>F.now-36e5),h=next[0],pts=next.slice(0,12).filter((_,i)=>i%2==0);
+ const lo=Math.min(...pts.map(p=>p.temp)),r=Math.max(1,Math.max(...pts.map(p=>p.temp))-lo);
+ const xy=pts.map((p,i)=>[(i+.5)*50,50-(p.temp-lo)/r*40]);
+ const min=Math.min(...F.days.map(d=>d.min)),all=Math.max(1,Math.max(...F.days.map(d=>d.max))-min);
+ return`<div class="big">${deg(h.temp)}</div><p class="m">Feels like ${deg(h.feels)}, wind ${speed(h.wind)}</p>
+ <div class="card"><div class="cols">${pts.map(p=>`<b>${deg(p.temp)}</b>`).join("")}</div><svg viewBox="0 0 300 60" width="100%" aria-hidden="true"><polyline fill="none" stroke="var(--acc)" stroke-width="3" points="${xy.join(" ")}"/>${xy.map(([x,y])=>`<circle cx="${x}" cy="${y}" r="4" fill="var(--acc)"/>`).join("")}</svg>${chances(next.slice(0,12),2)}</div>`+
+ F.days.map(d=>{const hs=F.hours.filter(x=>x.t>=d.t&&x.t<d.t+864e5),f=hs.map(x=>x.feels);return`<details><summary><b>${date(d.t,{weekday:"short"})}</b><span class="m">${sky(d.code)}</span><span class="m">${deg(d.min)}</span><span class="bar"><b style="left:${(d.min-min)/all*100}%;width:${(d.max-d.min)/all*100}%"></b></span><span>${deg(d.max)}</span></summary><div class="card">Feels like ${deg(Math.min(...f))} to ${deg(Math.max(...f))}<br>Wind up to ${speed(Math.max(...hs.map(x=>x.wind)))}, gusts ${speed(Math.max(...hs.map(x=>x.gust)))}${chances(hs,3)}</div></details>`}).join("")+`<p class="m">Weather data by Open-Meteo.com</p>`}
+function week(){const p=plan();return(p.length?`<p><button data-a="ics">Add to calendar with reminders</button></p>`:`<p>No workouts fit. Check your sports and days in Settings.</p>`)+
+ p.map(x=>`<div class="card"><b>${date(x.t,{weekday:"long",day:"numeric",month:"short"})}, ${clock(x.t)}</b><br>${x.s.n}, ${span(x.m)}<div class="m">Feels ${deg(x.h.feels)}, ${x.v>=70?"good conditions":x.v>=40?"fair conditions":"poor: go indoors or skip"}</div>${x.s.water&&x.h.feels<18?`<div class="a">Cold. Don’t go on or in open water alone.</div>`:""}${x.h.feels<=1?`<div class="a">Possible ice. Check the ground first.</div>`:""}${x.h.day?"":`<div class="a">Dark. Wear lights or reflective gear.</div>`}</div>`).join("")}
+const sel=(k,label,opts,cur)=>`<label class="row">${label}<select data-k="${k}">${opts.map(([v,t])=>`<option value="${v}"${String(v)==String(cur)?" selected":""}>${t}</option>`).join("")}</select></label>`;
+function settings(){const hrs=[...Array(24)].map((_,i)=>[i,i+":00"]);
+ return`<h2>Sports</h2>${Object.entries(S.mine).map(([n,c])=>`<div class="card"><div class="row"><b>${n}</b><button data-a="rm" data-n="${n}">Remove</button></div><div class="row">${c.n}× per week, ${span(c.m)}<button data-a="edit" data-n="${n}">Edit</button></div></div>`).join("")}<button data-a="add">Add sport</button>
+ <h2>Days and times</h2><div class="cols">${["Mo","Tu","We","Th","Fr","Sa","Su"].map((d,i)=>`<button data-a="day" data-n="${i}" aria-pressed="${!!S.days[i]}" style="padding:0;margin:2px;${S.days[i]?"border-color:var(--acc);color:var(--acc)":"opacity:.6"}">${d}${S.days[i]?" ✓":""}</button>`).join("")}</div>
+ <label class="row">School holiday<input type="checkbox" data-k="holiday"${S.holiday?" checked":""}></label>${S.holiday?"":sel("from","School starts",hrs,S.from)+sel("to","School ends",hrs,S.to)}
+ <h2>Reminders</h2><div class="row">${span(S.lead)} before<button data-a="lead">Change</button></div><p class="m">Used when you add your plan to the calendar.</p>
+ <h2>Look and units</h2>${sel("theme","Theme",Object.keys(THEMES).map(t=>[t,t]),S.theme)+sel("f","Temperature",[[false,"°C"],[true,"°F"]],S.f)+sel("mph","Wind speed",[[false,"km/h"],[true,"mph"]],S.mph)+sel("h12","Clock",[[false,"24-hour"],[true,"12-hour"]],S.h12)}`}
+function render(){const c=THEMES[S.theme].split(",");["bg","card","line","ink","muted","acc"].forEach((k,i)=>document.documentElement.style.setProperty("--"+k,c[i]));
+ $("#nav").innerHTML=["Weather","Plan","Settings"].map((t,i)=>`<button data-a="tab" data-n="${i}"${i==tab?' aria-current="page"':""}>${t}</button>`).join("");
+ const head=tab==0?`<div class="row" style="justify-content:flex-start"><h1>${esc(S.city.name)}</h1><button data-a="city" aria-label="Change city">📍</button></div>${F?`<div class="m">${date(F.now,{weekday:"long",day:"numeric",month:"long"})}</div>`:""}`:`<h1>${tab==1?"Your week":"Settings"}</h1>`;
+ $("#app").innerHTML=head+(busy?`<p class="m">Loading…</p>`:"")+(err?`<p>${err}</p><button data-a="load">Try again</button>`:"")+(tab==2?settings():F?(tab==0?weather():week()):"")}
+const wheel=(id,max,step)=>`<div class="wheel" id="${id}" tabindex="0" data-s="${step}">${[...Array(max/step+1)].map((_,i)=>`<div>${i*step}</div>`).join("")}</div>`;
+const val=w=>Math.round(w.scrollTop/44)*w.dataset.s;
+function dialog(title,body,mins,ok){const d=$("#dlg");d.innerHTML=`<h2>${title}</h2>${body}${mins==null?"":`<div class="row band">${wheel("wh",23,1)}h${wheel("wm",55,5)}min</div>`}<div class="row"><button id="no">Cancel</button><button id="ok">Save</button></div>`;d.showModal();
+ if(mins!=null){$("#wh").scrollTop=Math.floor(mins/60)*44;$("#wm").scrollTop=mins%60/5*44}
+ $("#no").onclick=()=>d.close();$("#ok").onclick=()=>{ok(mins==null?0:val($("#wh"))*60+val($("#wm")));d.close()}}
+function sportDialog(name){const free=SPORTS.filter(s=>!S.mine[s.n]);if(!name&&!free.length)return;
+ const c=name?S.mine[name]:{n:1,m:free[0].mins};
+ dialog(name||"Add sport",(name?"":sel("new","Sport",free.map(s=>[s.n,s.n]),free[0].n))+sel("times","Times per week",[1,2,3,4,5,6,7].map(n=>[n,n]),c.n),c.m,m=>{S.mine[name||$('[data-k="new"]').value]={n:+$('[data-k="times"]').value,m:Math.max(5,m)};save()})}
+function ics(){const f=t=>new Date(t).toISOString().replace(/[-:]|\.\d+Z/g,"");
+ const text=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Fairday//EN",...plan().flatMap(x=>["BEGIN:VEVENT",`UID:${x.s.n.replace(/ /g,"")}-${x.t}@fairday`,`DTSTAMP:${f(Date.now())}Z`,`DTSTART:${f(x.t)}`,`DTEND:${f(x.t+x.m*6e4)}`,`SUMMARY:${x.s.n}`,"BEGIN:VALARM","ACTION:DISPLAY",`DESCRIPTION:${x.s.n}`,`TRIGGER:-PT${S.lead}M`,"END:VALARM","END:VEVENT"]),"END:VCALENDAR"].join("\r\n");
+ const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type:"text/calendar"}));a.download="fairday.ics";a.click()}
+document.onclick=e=>{const b=e.target.closest("[data-a]");if(!b)return;const{a,n}=b.dataset;
+ if(a=="tab"){tab=+n;render();scrollTo(0,0)}if(a=="load")load();if(a=="ics")ics();
+ if(a=="day"){S.days[n]^=1;save()}if(a=="add")sportDialog();if(a=="edit")sportDialog(n);
+ if(a=="rm"&&confirm(`Remove ${n}?`)){delete S.mine[n];save()}
+ if(a=="lead")dialog("Remind me before","",S.lead,m=>{S.lead=m;save()});
+ if(a=="city")dialog("Change city",`<input id="q" aria-label="City name" placeholder="City name">`,null,async()=>{const q=$("#q").value;try{const j=await(await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name="+encodeURIComponent(q))).json(),c=j.results[0];S.city={name:c.name,lat:c.latitude,lon:c.longitude};F=null;save();load()}catch(e){alert("City not found. Check the spelling and connection.")}})};
+document.onchange=e=>{const k=e.target.dataset.k;if(!k||k=="new"||k=="times")return;const v=e.target;
+ S[k]=v.type=="checkbox"?v.checked:v.value=="true"?true:v.value=="false"?false:k=="theme"?v.value:+v.value;
+ if(S.to<=S.from)S.to=Math.min(24,S.from+1);save()};
+let y0=null;addEventListener("touchstart",e=>y0=scrollY<=0&&tab<2&&!$("#dlg").open?e.touches[0].clientY:null,{passive:true});
+addEventListener("touchend",e=>{if(y0!=null&&e.changedTouches[0].clientY-y0>90&&!busy)load()});
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
+render();load();
+</script></body></html>
